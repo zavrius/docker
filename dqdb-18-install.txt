@@ -37,3 +37,6 @@ host all all ::/0 md5
 
 #RESTART
 docker restart qdatabase-18
+
+#LOGS
+sudo docker logs qdatabase-18 --tail 50
