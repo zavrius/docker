@@ -1,0 +1,21 @@
+Установка только клиенсткой части
+brew install libpq
+
+узнаем путь 
+brew --prefix libpq                                               
+/opt/homebrew/opt/libpq
+
+вставляем в путь для MAC M1,M2,M3,M4
+echo 'export PATH="/opt/homebrew/opt/libpq/bin:$PATH"' >> ~/.zshrc
+
+Затем перезагрузите конфигурацию:
+source ~/.zshrc
+
+Проверяем
+which psql
+/opt/homebrew/opt/libpq/bin/psql
+
+psql --version
+
+#Подсоединяемся
+psql -h localhost -p 5432 -U postgres
