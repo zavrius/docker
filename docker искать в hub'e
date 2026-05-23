@@ -1,0 +1,39 @@
+Искать 17ые версии
+
+curl -s "https://hub.docker.com/v2/repositories/library/postgres/tags?page_size=100" | \
+  jq -r '.results[].name' | \
+  grep -E "^17\.[0-9]+" | \
+  sort -V
+17.8
+17.8-trixie
+17.9
+17.9-alpine
+17.9-alpine3.22
+17.9-alpine3.23
+17.9-bookworm
+17.9-trixie
+17.10
+17.10-alpine
+17.10-alpine3.22
+17.10-alpine3.23
+17.10-bookworm
+17.10-trixie
+
+Искать 18ые версии
+curl -s "https://hub.docker.com/v2/repositories/library/postgres/tags?page_size=100" | \
+  jq -r '.results[].name' | \
+  grep -E "^18\.[0-9]+" | \
+  sort -V
+18.2
+18.2-trixie
+18.3
+18.3-alpine
+18.3-alpine3.22
+18.3-alpine3.23
+18.3-bookworm
+18.3-trixie
+18.4
+18.4-alpine
+18.4-alpine3.22
+18.4-alpine3.23
+18.4-bookworm
