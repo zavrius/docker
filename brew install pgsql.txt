@@ -31,4 +31,6 @@ psql -h localhost -p 5432 -U postgres
 SELECT * FROM sales;
 SELECT * FROM sales LIMIT 10;
 
+ПОСМОТРЕТЬ СПИСОК БАЗ без соединения
+psql -h localhost -p 5432 -U postgres -l
 
