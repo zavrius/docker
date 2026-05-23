@@ -19,3 +19,16 @@ psql --version
 
 #Подсоединяемся
 psql -h localhost -p 5432 -U postgres
+
+\l
+
+\l mydb
+\c mydb
+
+\dt
+\d
+
+SELECT * FROM sales;
+SELECT * FROM sales LIMIT 10;
+
+
