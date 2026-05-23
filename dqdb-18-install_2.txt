@@ -1,0 +1,23 @@
+sudo docker run -itd \
+--platform=linux/amd64 \
+--restart no \
+--name=dqdb2 \
+--shm-size=1g \
+--env="DISPLAY" \
+--volume="/tmp/.X11-unix:/tmp/.X11-unix:rw" \
+-p 5446:5445 \
+-p 1434:1433 \
+-p 1522:1521 \
+-v qdb_data_second:/var/lib/qdatabase-18/data \
+qdatabase_docker
+
+
+
+
+  Ключевые параметры:
+
+--name=dqdb2 - имя контейнера
+--restart no - не перезапускается автоматически
+
+Новые порты: 5446, 1434, 1522 (чтобы не конфликтовать с первым)
+qdb_data_second - новый volume для независимых данных
