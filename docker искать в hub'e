@@ -37,3 +37,8 @@ curl -s "https://hub.docker.com/v2/repositories/library/postgres/tags?page_size=
 18.4-alpine3.22
 18.4-alpine3.23
 18.4-bookworm
+
+Что означают суффиксы в тегах
+-bookworm — на основе Debian 12 Bookworm
+-trixie — на основе Debian 13 Trixie (более новая)
+-alpine — на основе Alpine Linux (очень маленький размер
