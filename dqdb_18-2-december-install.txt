@@ -1,0 +1,348 @@
+sudo apt update
+sudo apt install -y ca-certificates curl
+
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu jammy stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+sudo systemctl enable --now docker
+sudo usermod -aG docker $USER
+newgrp docker
+
+docker --version
+docker compose version
+docker run --rm hello-world
+
+sudo adduser zavtoolur
+sudo usermod -aG sudo,docker zavtoolur
+
+su - zavtoolur
+
+sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
+sudo nano /etc/ssh/sshd_config
+
+Port 22
+PermitRootLogin no
+
+Если необходимо разрешить подключение только пользователю zavtoolur:
+AllowUsers zavtoolur
+
+sudo sshd -t
+sudo systemctl restart ssh
+sudo systemctl status ssh
+
+А посмотреть фактически действующие настройки можно командой:
+sudo sshd -T
+
+
+Что изменилось в версии 18.2
+Главное изменение — разделение СУБД на три независимых модуля:
+
+Pearl — модуль PostgreSQL;
+Marble — модуль, воспроизводящий функциональность Microsoft SQL Server;
+Onyx — модуль, воспроизводящий функциональность Oracle Database.
+
+
+1. Скачиваете архив
+du -sh qdatabase.tar.gz 
+1,8G	qdatabase.tar.gz
+
+2. Распаковка
+tar -xzvf qdatabase.tar.gz
+
+3. Установка
+cd docker-digital-q-database-18-18.2.26102601-ubuntu22_x86_64
+du -sh docker-qdatabase-18-18.2.26102601-ubuntu22_x86_64.tar.gz
+1,9G	docker-qdatabase-18-18.2.26102601-ubuntu22_x86_64.tar.gz
+
+sudo docker load -i docker-qdatabase-18-18.2.26102601-ubuntu22_x86_64.tar.gz
+docker images
+
+docker run -d \
+  --name qdb182-ct1 \
+  --platform linux/amd64 \
+  --shm-size=1g \
+  -p 1433:1433 \
+  -p 1521:1521 \
+  -p 5432:5432 \
+  -e DISPLAY=host.docker.internal:0 \
+  -v qdb182-ct1-data:/var/lib/qdatabase-18 \
+  -v qdb182-ct1-logs:/var/log/qdatabase-18 \
+  -v qdb182-ct1-upgrade:/var/lib/qdatabase-upgrade \
+  qdatabase_docker:latest
+
+
+docker start qdb182-ct1
+docker ps
+
+docker ps
+CONTAINER ID   IMAGE                     COMMAND                  CREATED              STATUS                        PORTS                                                                                                                                   NAMES
+b28753f7a319   qdatabase_docker:latest   "/usr/local/bin/qdb-…"   About a minute ago   Up About a minute (healthy)   0.0.0.0:1433->1433/tcp, [::]:1433->1433/tcp, 0.0.0.0:1521->1521/tcp, [::]:1521->1521/tcp, 0.0.0.0:5432->5432/tcp, [::]:5432->5432/tcp   qdb182-ct1
+
+Проверим лицензии
+docker exec qdb182-ct1 grep -oP 'type="java\.util\.Date">\K[^<]+' /var/lib/qdatabase-18/pearl/data/license.xml
+docker exec qdb182-ct1 grep -oP 'type="java\.util\.Date">\K[^<]+' /var/lib/qdatabase-18/marble/data/license.xml
+docker exec qdb182-ct1 grep -oP 'type="java\.util\.Date">\K[^<]+' /var/lib/qdatabase-18/onyx/data/license.xml
+
+Ответ до:
+2027-02-26T03:00:00:000+0300
+
+Переустанавливать ничего не нужно, в целом подменяются эти самые license.xml файлы. в случае их выхода срока эксплуатации.
+Также для тестирования выдает файлы по запросу на нашу почту.
+
+4. Настройка Pearl (Postgres)
+#Установим дополнительные пакеты для нашего контейнера qdb182-ct1, что бы использовать nano, ss утилиты.
+docker exec -u root qdb182-ct1 sh -c 'apt-get update && apt-get install -y nano iproute2'
+
+#Pearl
+docker exec -it -u root qdb182-ct1 nano /var/lib/qdatabase-18/pearl/data/pg_hba.conf
+
+Вставляем в конец файла.
+# Разрешить всем пользователям с любой сети (НЕ ДЛЯ ПРОДАКШН)
+host    all     all     0.0.0.0/0       md5
+host    all     all     ::/0            md5
+
+docker exec -u postgres qdb182-ct1 /opt/qdatabase-18/pearl/bin/pg_ctl reload -D /var/lib/qdatabase-18/pearl/data
+
+docker exec -it -u root qdb182-ct1 nano /var/lib/qdatabase-18/pearl/data/postgresql.conf
+
+меняем 
+#listen_addresses = 'localhost'         # what IP address(es) to listen on;
+на
+listen_addresses = '*'
+
+
+docker exec -u postgres qdb182-ct1 /opt/qdatabase-18/pearl/bin/pg_ctl stop -D /var/lib/qdatabase-18/pearl/data -m fast
+docker exec qdb182-ct1 /opt/qdatabase-18/pearl/bin/pg_isready -h 127.0.0.1 -p 5432
+127.0.0.1:5432 - принимает подключения
+
+docker exec qdb182-ct1 ss -lntp 'sport = :5432'
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+LISTEN 0      200          0.0.0.0:5432      0.0.0.0:*          
+LISTEN 0      200             [::]:5432         [::]:*          
+
+Создаём пароль пользователю postgres, пароль postgres 
+docker exec qdb182-ct1 psql -U postgres -c "SELECT rolname, rolpassword FROM pg_authid WHERE rolname = 'postgres';"
+docker exec qdb182-ct1 psql -U postgres -c "ALTER USER postgres WITH PASSWORD 'postgres';"
+docker exec qdb182-ct1 psql -U postgres -c "SELECT rolname, rolpassword FROM pg_authid WHERE rolname = 'postgres';"
+
+
+5. Настройка Marble
+
+docker exec -it -u root qdb182-ct1 nano /var/lib/qdatabase-18/marble/data/pg_hba.conf
+
+Вставляем в конец файла.
+# Разрешить всем пользователям с любой сети (НЕ ДЛЯ ПРОДАКШН)
+host    all     all     0.0.0.0/0       md5
+host    all     all     ::/0            md5
+
+docker exec -u qdbadmin qdb182-ct1 /opt/qdatabase-18/marble/bin/pg_ctl reload -D /var/lib/qdatabase-18/marble/data
+docker exec qdb182-ct1 ss -lntp 'sport = :1433'
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+LISTEN 0      200          0.0.0.0:1433      0.0.0.0:*          
+LISTEN 0      200             [::]:1433         [::]:*    
+
+
+6. Настройка Onyx (Oracle)
+
+docker exec -it -u root qdb182-ct1 nano /var/lib/qdatabase-18/onyx/data/pg_hba.conf
+Вставляем в конец файла.
+# Разрешить всем пользователям с любой сети (НЕ ДЛЯ ПРОДАКШН)
+host    all     all     0.0.0.0/0       md5
+host    all     all     ::/0            md5
+
+docker exec -u sys qdb182-ct1 /opt/qdatabase-18/onyx/bin/pg_ctl reload -D /var/lib/qdatabase-18/onyx/data
+docker exec qdb182-ct1 ss -lntp 'sport = :1521'
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+LISTEN 0      200          0.0.0.0:1521      0.0.0.0:*          
+LISTEN 0      200             [::]:1521         [::]:*        
+
+
+7. 
+
+Pearl — модуль PostgreSQL; psql 
+Marble — модуль, воспроизводящий функциональность Microsoft SQL Server; tsql 
+Onyx — модуль, воспроизводящий функциональность Oracle Database. qclient 
+
+посмотреть версии можно так 
+docker exec qdb182-ct1 psql --version
+docker exec qdb182-ct1 tsql -C
+docker exec qdb182-ct1 qclient --version
+
+
+Проверяем работу трёх диалектов SQL
+Заходим внутрь нашего Docker-контейнера:
+
+
+docker exec -it qdb182-ct1 /bin/bash
+
+1. Pearl — PostgreSQL (PL/pgSQL)
+Консольный клиент — psql
+Порт 5432 · PostgreSQL Wire Protocol
+
+Подключаемся:
+psql -U postgres -d postgres -h localhost -p 5432
+
+Обработка банковских операций из JSON
+Представим, что приложение передаёт в СУБД массив финансовых операций в формате JSON. 
+Рассчитаем итоговый баланс непосредственно на стороне СУБД.
+
+DO $$
+DECLARE
+    operations JSONB := '[
+        {"amount": 10000},
+        {"amount": -2500},
+        {"amount": -1500}
+    ]';
+    balance NUMERIC;
+BEGIN
+    SELECT SUM(amount)
+    INTO balance
+    FROM jsonb_to_recordset(operations)
+         AS t(amount NUMERIC);
+
+    RAISE NOTICE 'Final balance: %', balance;
+END $$;
+
+ЗАМЕЧАНИЕ:  Final balance: 6000
+DO
+
+Что проверили:
+- Анонимный блок PL/pgSQL.
+- Тип данных JSONB.
+- Преобразование JSON в реляционные данные.
+- Переменные и SELECT INTO.
+- Вывод сообщений через RAISE NOTICE.
+Выходим из клиента:
+\q
+
+2. Marble — Microsoft SQL Server (T-SQL)
+Консольный клиент — tsql
+Порт 1433 · протокол TDS
+
+tsql -H localhost -p 1433 -U qdbadmin -P qdbadmin -D master
+
+1. GEOMETRY — рассчитываем площадь пересечения двух объектов
+Представим два земельных участка, границы которых пересекаются.
+
+1> DECLARE @a GEOMETRY =
+    geometry::STGeomFromText('POLYGON((0 0,10 0,10 10,0 10,0 0))', 0);
+
+DECLARE @b GEOMETRY =
+    geometry::STGeomFromText('POLYGON((5 5,15 5,15 15,5 15,5 5))', 0);
+
+SELECT @a.STArea() AS area_a,
+       @b.STArea() AS area_b,
+       @a.STIntersection(@b).STArea() AS intersection_area;
+2> GO
+area_a	area_b	intersection_area
+100	100	25
+(1 row affected)
+
+
+
+2. GEOGRAPHY — рассчитываем расстояние между городами
+
+1> DECLARE @moscow GEOGRAPHY =
+    geography::Point(55.7558, 37.6173, 4326);
+
+DECLARE @spb GEOGRAPHY =
+    geography::Point(59.9343, 30.3351, 4326);
+
+SELECT CAST(@moscow.STDistance(@spb) / 1000
+    AS DECIMAL(10,2)) AS distance_km;
+2> GO
+distance_km
+634.60
+(1 row affected)
+
+
+3. MERGE — синхронизируем данные о банковских счетах
+Представим, что из внешней системы поступили новые данные о состоянии банковских счетов. Существующие записи необходимо обновить, новые — добавить.
+
+1> CREATE TABLE #accounts (
+    id INT PRIMARY KEY,
+    balance MONEY
+);
+
+INSERT INTO #accounts VALUES (1, 1000), (2, 2000);
+2> GO
+1> MERGE INTO #accounts AS target
+USING (VALUES (2, 2500), (3, 5000))
+    AS source (id, balance)
+ON target.id = source.id
+WHEN MATCHED THEN
+    UPDATE SET balance = source.balance
+WHEN NOT MATCHED THEN
+    INSERT (id, balance)
+    VALUES (source.id, source.balance);
+
+SELECT * FROM #accounts ORDER BY id;
+2> GO
+id	balance
+1	1000.0000
+2	2500.0000
+3	5000.0000
+(3 rows affected)
+1> DROP TABLE #accounts;
+2> GO
+1> exit
+
+Вместо отдельных команд INSERT и UPDATE синхронизируем данные одной конструкцией MERGE.
+
+
+Onyx
+
+docker exec -it qdb182-ct1 qclient qdb://SYS:SYS@localhost:1521/qdbora
+или просто qclient qdb://SYS:SYS@localhost:1521/qdbora
+
+Генерация криптографического ключа, шифрование и расшифровку данных непосредственно внутри PL/SQL через пакет DBMS_CRYPTO.
+
+Без таблиц, без создания объектов — один анонимный блок.
+
+
+qdbora=# SET SERVEROUTPUT ON
+
+DECLARE
+    v_key  RAW(32) := DBMS_CRYPTO.RANDOMBYTES(32);
+    v_data RAW(128) := UTL_RAW.CAST_TO_RAW('Digital Q.DataBase');
+    v_enc  RAW(128);
+    v_dec  RAW(128);
+
+    v_alg PLS_INTEGER := DBMS_CRYPTO.ENCRYPT_AES256
+                       + DBMS_CRYPTO.CHAIN_CBC
+                       + DBMS_CRYPTO.PAD_PKCS5;
+BEGIN
+    v_enc := DBMS_CRYPTO.ENCRYPT(v_data, v_alg, v_key);
+    v_dec := DBMS_CRYPTO.DECRYPT(v_enc, v_alg, v_key);
+
+    DBMS_OUTPUT.PUT_LINE('Original:  ' || UTL_RAW.CAST_TO_VARCHAR2(v_data));
+    DBMS_OUTPUT.PUT_LINE('Encrypted: ' || RAWTOHEX(v_enc));
+    DBMS_OUTPUT.PUT_LINE('Decrypted: ' || UTL_RAW.CAST_TO_VARCHAR2(v_dec));
+END;
+/
+Original:  Digital Q.DataBase
+Encrypted: 51A9CF60BA7E29F9856E37DA343947CB8DFEBC910734CE106BDB0E1043327E45
+Decrypted: Digital Q.DataBase
+
+PL/SQL procedure successfully completed.
+
+qdbora=# 
+
+В этом небольшом примере мы проверили:
+
+► DBMS_CRYPTO.RANDOMBYTES — генерацию криптографического ключа.
+► DBMS_CRYPTO.ENCRYPT — шифрование AES-256.
+► DBMS_CRYPTO.DECRYPT — расшифровку данных.
+► UTL_RAW — преобразование текстовых и бинарных данных.
+► DBMS_OUTPUT — вывод результатов.
+
+При каждом запуске генерируется новый ключ, поэтому зашифрованные данные будут различаться, а результат расшифровки останется неизменным.
+Три Oracle-совместимых системных пакета, криптография и PL/SQL — без установленной Oracle Database.
+
+
